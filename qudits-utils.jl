@@ -308,6 +308,169 @@ function get_d_var_Hrec(psi,psi_pert,d)
     return out + conj(out)
 end
 
+## Hamiltonians
+
+function get_cXi(L, i, tn = true)
+    cX = [0 1 0; 0 0 1; 1 0 0]
+    I_left = Matrix{Float64}(I, 3^(i-1), 3^(i-1))
+    I_right = Matrix{Float64}(I, 3^(L-i), 3^(L-i))
+    mat = kron(I_left, cX, I_right)
+    if tn == true 
+        return reshape(mat, Tuple([3 for k=1:2L]))
+    else
+        return mat 
+    end
+end
+
+function get_cZi(L, i, tn = true)
+    w = exp(2*pi*1im/3)
+    cZ = diagm([1,w,w^2])
+    I_left = Matrix{Float64}(I, 3^(i-1), 3^(i-1))
+    I_right = Matrix{Float64}(I, 3^(L-i), 3^(L-i))
+    mat = kron(I_left, cZ, I_right)
+    if tn == true 
+        return reshape(mat, Tuple([3 for k=1:2L]))
+    else
+        return mat 
+    end
+end
+
+function get_Xi(L::Int, i::Int, tn = true)
+    if i < 1 || i > L
+        error("Index i must be in the range [1, L]")
+    end
+    sigma_x = [0 1; 1 0]
+    I_left = Matrix{Float64}(I, 2^(i-1), 2^(i-1))
+    I_right = Matrix{Float64}(I, 2^(L-i), 2^(L-i))
+    mat = kron(I_left, sigma_x, I_right)
+    if tn == true
+        return reshape(mat,Tuple([2 for k=1:2L]))
+    else
+        return mat
+    end
+end
+
+function get_Yi(L::Int, i::Int, tn = true)
+    if i < 1 || i > L
+        error("Index i must be in the range [1, L]")
+    end
+    sigma_y = [0 -1im; 1im 0]
+    I_left = Matrix{Float64}(I, 2^(i-1), 2^(i-1))
+    I_right = Matrix{Float64}(I, 2^(L-i), 2^(L-i))
+    mat = kron(I_left, sigma_y, I_right)
+    if tn == true
+        return reshape(mat,Tuple([2 for k=1:2L]))
+    else
+        return mat
+    end
+end
+
+
+function get_Zi(L::Int, i::Int, tn = true)
+    if i < 1 || i > L
+        error("Index i must be in the range [1, L]")
+    end
+    sigma_z = [1 0; 0 -1]
+    I_left = Matrix{Float64}(I, 2^(i-1), 2^(i-1))
+    I_right = Matrix{Float64}(I, 2^(L-i), 2^(L-i))
+    mat = kron(I_left, sigma_z, I_right)
+    if tn == true
+        return reshape(mat,Tuple([2 for k=1:2L]))
+    else
+        return mat
+    end
+end
+
+function Heisenberg_Ham(L::Int,Delta,tn = false)
+    shape = Tuple([2 for k=1:2L])
+    out = zeros(Complex,(2^L, 2^L))
+    XX = [get_Xi(L,i,false) for i = 1:L]
+    YY = [get_Yi(L,i,false) for i = 1:L]
+    ZZ = [get_Zi(L,i,false) for i = 1:L]
+    for i = 1:L-1
+        out = out + XX[i]*XX[i+1] + YY[i]*YY[i+1] + Delta*ZZ[i]*ZZ[i+1]
+    end
+    out = out + XX[L]*XX[1] + YY[L]*YY[1] + Delta*ZZ[L]*ZZ[1]
+    if tn == true
+        return reshape(out,shape)
+    else
+        return out
+    end
+end
+
+function modN(n,N)
+    out = mod(n,N)
+    if out == 0
+        out = out + 1
+    end
+    return out
+end
+
+function Heisenberg2_Ham(L::Int,Jc,tn = false)
+    shape = Tuple([2 for k=1:2L])
+    out = zeros(Complex,(2^L, 2^L))
+    XX = [get_Xi(L,i,false) for i = 1:L]
+    YY = [get_Yi(L,i,false) for i = 1:L]
+    ZZ = [get_Zi(L,i,false) for i = 1:L]
+    for i = 0:L-1
+        out = out + XX[i+1]*XX[mod(i+1,L)+1] + YY[i+1]*YY[mod(i+1,L)+1] + ZZ[i+1]*ZZ[mod(i+1,L)+1] + 
+             Jc*(XX[i+1]*XX[mod(i+2,L)+1] + YY[i+1]*YY[mod(i+2,L)+1] + ZZ[i+1]*ZZ[mod(i+2,L)+1])
+    end
+    if tn == true
+        return reshape(out,shape)
+    else
+        return out
+    end
+end
+
+function Ising_Ham(L::Int,tn = false)
+    shape = Tuple([2 for k=1:2L])
+    out = zeros(Complex,(2^L, 2^L))
+    XX = [get_Xi(L,i,false) for i = 1:L]
+    ZZ = [get_Zi(L,i,false) for i = 1:L]
+    for i = 1:L-1
+        out = out - ZZ[i]*ZZ[i+1] - XX[i]
+    end
+    out = out - ZZ[L]*ZZ[1] - XX[L]
+    if tn == true
+        return reshape(out,shape)
+    else
+        return out
+    end
+end
+
+function Ising_Ham_tw(L::Int,tn = false)
+    shape = Tuple([2 for k=1:2L])
+    out = zeros(Complex,(2^L, 2^L))
+    XX = [get_Xi(L,i,false) for i = 1:L]
+    ZZ = [get_Zi(L,i,false) for i = 1:L]
+    for i = 1:L-1
+        out = out - ZZ[i]*ZZ[i+1] - XX[i]
+    end
+    out = out + ZZ[L]*ZZ[1] - XX[L]
+    if tn == true
+        return reshape(out,shape)
+    else
+        return out
+    end
+end
+
+function Potts_Ham(L,tn = false)
+    shape = Tuple([3 for k=1:2L])
+    out = zeros(Complex,(3^L, 3^L))
+    cXX = [get_cXi(L,i,false) for i = 1:L]
+    cZZ = [get_cZi(L,i,false) for i = 1:L]
+    for i = 1:L-1
+        out = out - cXX[i]*cXX[i+1] - cZZ[i]
+    end
+    out = out - cXX[L]*cXX[1] - cZZ[L]
+    out = (out + out')/2
+    if tn == true
+        return reshape(out,shape)
+    else
+        return out
+    end
+end
 
 
 
