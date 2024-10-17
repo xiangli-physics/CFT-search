@@ -21,6 +21,13 @@ function logmat(A)
     return U * diagm(D) * U'
 end
 
+function invmat(A,ep = 1e-13,val = 1)
+    S, U = eigen(A)
+    D = map(x -> abs(x) > ep ? 1/x : val, S)
+    return U * diagm(D) * U'
+end
+
+
 function expmat(A)
     D, U = eigen(A)
     return U*(exp.(Complex.(D)).*inv(U))
@@ -126,7 +133,37 @@ function get_Kext(psi,reg)
     return permutedims(Kext_reorder,Tuple([invperm(permutation);(invperm(permutation) .+ N)]))
 end
 
+function get_dS(psi,psi_pert,reg)
+    # Do perturbation: |psi> --> (|psi> + epsilon * |psi_perp>)/N, 
+    # where N = sqrt(1+epsilon^2+2 g \epsilon), 
+    # g = Re(< psi | psi_pert >)
+    dim = prod(size(psi))
+    psi_pert_vec = reshape(psi_pert,(dim,))
+    psi_vec = reshape(psi,(dim,))
+    g = real(psi_vec' * psi_pert_vec)
+    Kpsi_vec = reshape(get_Kpsi(psi,reg),(dim,))
+    return 2*real( Kpsi_vec' * (psi_pert_vec - g*psi_vec) )
+end
+
+function get_dS_num(psi,psi_pert,reg,ep = 1e-5)
+    psi_p = normalize(psi + ep*psi_pert)
+    psi_m =  normalize(psi - ep*psi_pert)
+    return (get_entropy(psi_p,reg) - get_entropy(psi_m,reg))/(2*ep)
+end
+
+function get_d2S_num(psi,psi1,psi2,reg,ep = 1e-5)
+    psi_pp = normalize(psi + ep*psi1 + ep*psi2)
+    psi_pm = normalize(psi + ep*psi1 - ep*psi2)
+    psi_mp = normalize(psi - ep*psi1 + ep*psi2)
+    psi_mm = normalize(psi - ep*psi1 - ep*psi2)
+    return (get_entropy(psi_pp,reg) - get_entropy(psi_pm,reg) - get_entropy(psi_mp,reg) + get_entropy(psi_mm,reg))/(4*ep^2)
+end
+
+
 ## general EB stuff
+function get_S_Delta(psi,reg1,reg2)
+    return get_entropy(psi,reg1) - get_entropy(psi,reg2)
+end
 
 function get_CI(psi,A,B)
     return get_entropy(psi,A) + get_entropy(psi,B) - get_entropy(psi,[A;B])
@@ -141,7 +178,7 @@ function get_A0(psi,B,C)
 end
 
 function get_A1(psi,B,C,D)
-    return get_entropy(psi,[B;C]) + get_entropy(psi,[B;D]) - get_entropy(psi,B) - get_entropy(psi,D)
+    return get_entropy(psi,[B;C]) + get_entropy(psi,[C;D]) - get_entropy(psi,B) - get_entropy(psi,D)
 end
 
 function get_c_eta_DI(DD,II)
@@ -178,8 +215,30 @@ function get_KDpsi(psi,a,b,c)
     return eta * get_Dpsi(psi,a,b,c) + (1-eta)*get_Ipsi(psi,a,b,c)
 end
 
-## functions for translation invariant systems 
+function get_var_KD(psi,a,b,c)
+    CC, eta = get_c_eta_abc(psi,a,b,c)
+    dim = prod(size(psi))
+    KD_psi = eta * get_Dpsi(psi,a,b,c) + (1-eta)*get_Ipsi(psi,a,b,c)
+    KD_psi_vec = reshape(KD_psi,(dim,))
+    psi_vec = reshape(psi,(dim,))
+    return [norm(KD_psi)^2 - abs(psi_vec' * KD_psi_vec)^2, CC, eta]
+end
 
+function get_dc_num(psi,psi_pert,a,b,c,ep = 1e-5)
+    psi_plus = normalize(psi + ep*psi_pert)
+    psi_minus =  normalize(psi - ep*psi_pert)
+    return (get_c_eta_abc(psi_plus,a,b,c)[1] - get_c_eta_abc(psi_minus,a,b,c)[1])/(2*ep) 
+end
+
+function get_d2c_num(psi,psi1,psi2,a,b,c,ep = 1e-5)
+    psi_pp = normalize(psi + ep*psi1 + ep*psi2)
+    psi_pm = normalize(psi + ep*psi1 - ep*psi2)
+    psi_mp = normalize(psi - ep*psi1 + ep*psi2)
+    psi_mm = normalize(psi - ep*psi1 - ep*psi2)
+    return (get_c_eta_abc(psi_pp,a,b,c)[1] - get_c_eta_abc(psi_pm,a,b,c)[1] - get_c_eta_abc(psi_mp,a,b,c)[1] + get_c_eta_abc(psi_mm,a,b,c)[1])/(4*ep^2)
+end
+
+## functions for translation invariant systems 
 
 function cyclic_psi(psi0)
     L = ndims(psi0)
@@ -235,6 +294,7 @@ end
 function get_dK_psi(psi,psi_pert,reg,d,tn = true)
     # Currently it is assumed that the shape is (d,d,d,...,d) with length L 
     L = ndims(psi)
+    #dim = prod(size(psi))
     S, vecs = Schmidt_decompose(psi,reg,d)
     psi_pert_vec = reshape(psi_pert,(d^L,))
     g = real(psi_pert_vec' * reshape(psi,(d^L,)))
@@ -258,6 +318,26 @@ function get_dK_psi(psi,psi_pert,reg,d,tn = true)
     else
         return dK_psi 
     end
+end
+
+function get_didj_S(psi,psi_i,psi_j,d,reg)
+    # This function is only for the purpose of testing the error of numerical derivatives. 
+    # Currently it is assumed the state is of the shape (d,d,d,...,d) with length L 
+    # Currently, the region has to be in front 
+    dim = prod(size(psi))
+    psi_vec = reshape(psi,(dim,))
+    psi_i_vec = reshape(psi_i,(dim,))
+    psi_j_vec = reshape(psi_j,(dim,))
+    K_psi_vec = reshape(get_Kpsi(psi,reg),(dim,))
+    g_i = real(psi_vec' * psi_i_vec)
+    g_j = real(psi_vec' * psi_j_vec)
+    di_psi_vec = psi_i_vec - g_i * psi_vec 
+    dj_psi_vec = psi_j_vec - g_j * psi_vec 
+    didj_psi_vec = 3*g_i*g_j*psi_vec - g_i*psi_j_vec - g_j*psi_i_vec
+    di_K_psi_vec = get_dK_psi(psi,psi_i,reg,d,false)
+    Kmat = reshape(get_Kext(psi,reg),(dim,dim))
+    out = didj_psi_vec' * K_psi_vec + dj_psi_vec' * di_K_psi_vec + di_psi_vec' * Kmat * dj_psi_vec 
+    return 2*real(out)
 end
 
 function get_dK_psi_svd(d, L, # L qudits of local dimension d 
@@ -288,7 +368,6 @@ function get_dK_psi_svd(d, L, # L qudits of local dimension d
     end
 end
 
-
 function get_dHrec_psi(psi,psi_pert,d)
     dK1_psi = get_dK_psi(psi,psi_pert,[1],d,true)
     dK12_psi = get_dK_psi(psi,psi_pert,[1,2],d,true)
@@ -307,6 +386,8 @@ function get_d_var_Hrec(psi,psi_pert,d)
     out = Hrec_psi_vec' * Hrec * dpsi_vec + Hrec_psi_vec' * dHrec_psi_vec - 2*(psi_vec'*Hrec_psi_vec)*(Hrec_psi_vec' * dpsi_vec)
     return out + conj(out)
 end
+
+
 
 ## Hamiltonians
 
@@ -472,8 +553,23 @@ function Potts_Ham(L,tn = false)
     end
 end
 
-
-
+function Ashkin_Teller_Ham(L,lambda,beta,tn = false)
+    shape = Tuple([2 for k=1:4L])
+    out = zeros(4^L,4^L)
+    XX = [get_Xi(2L,i,false) for i =1:2L]
+    ZZ = [get_Zi(2L,i,false) for i =1:2L]
+    for i = 1:L-1 
+        out = out - ZZ[2i-1] - ZZ[2i] - lambda * ZZ[2i-1]*ZZ[2i] -
+             beta*(XX[2i-1]*XX[2i+1]+XX[2i]*XX[2i+2]+lambda*XX[2i-1]*XX[2i]*XX[2i+1]*XX[2i+2])
+    end
+    out = out - ZZ[2L-1] - ZZ[2L] - lambda*ZZ[2L-1]*ZZ[2L] - beta*(XX[2L-1]*XX[1]+XX[2L]*XX[2]+lambda*XX[2L-1]*XX[2L]*XX[1]*XX[2])
+    if tn == true
+        return reshape(out,shape)
+    else
+        return out
+    end
+end
+## 
 
 
 
