@@ -329,7 +329,7 @@ function get_L0(psi)
     for i = 1:L-1 
         Hrec += get_Kext(psi,[i,i+1]) - get_Kext(psi,[i])
     end
-    return Hrec / (2*pi*cot(pi/L)) 
+    return Hrec / (2*pi*tan(pi/L)) 
     # This normalization factor makes the spectrum integer spacing 
 end
 
