@@ -2,7 +2,7 @@ using LinearAlgebra
 using TensorOperations
 using NLsolve
 using PyPlot
-using Plots
+#using Plots
 using Statistics
 using SpecialFunctions
 using Kronecker
@@ -11,6 +11,55 @@ using CSV
 using DataFrames
 using Dates
 using Combinatorics
+using Clustering
+
+# statistics 
+function get_cluster(arr,gap)
+    sort!(arr)
+    nn = length(arr);
+    data_clustered = []
+    j = 1 
+    for i = 1:nn
+        if arr[i] - arr[j] > gap
+            push!(data_clustered,arr[j:i-1,:])
+            j = i 
+        end
+    end
+    push!(data_clustered,arr[j:nn,:]) 
+    
+    nc = length(data_clustered)
+    CC_stat = []
+    for i = 1:nc 
+        push!(CC_stat,[mean(data_clustered[i]),std(data_clustered[i]),length(data_clustered[i])])
+    end
+
+    return data_clustered, CC_stat 
+end
+
+function get_cluster_app(arr,arr_app,gap)
+    sort!(arr)
+    nn = length(arr);
+    data_clustered = []
+    data_app = []
+    j = 1 
+    for i = 1:nn
+        if arr[i] - arr[j] > gap
+            push!(data_clustered,arr[j:i-1,:])
+            push!(data_app,arr_app[j])
+            j = i 
+        end
+    end
+    push!(data_clustered,arr[j:nn,:]) 
+    push!(data_app,arr_app[j])
+    
+    nc = length(data_clustered)
+    CC_stat = []
+    for i = 1:nc 
+        push!(CC_stat,[mean(data_clustered[i]),std(data_clustered[i]),length(data_clustered[i])])
+    end
+
+    return data_clustered, CC_stat, data_app
+end
 
 # matrix and tensor operation
 # matrix specifically means a rank 2 tensor 
@@ -25,6 +74,11 @@ function invmat(A,ep = 1e-13,val = 1)
     S, U = eigen(A)
     D = map(x -> abs(x) > ep ? 1/x : val, S)
     return U * diagm(D) * U'
+end
+
+function powmat(A,n)
+    S, U = eigen(A)
+    return U * diagm(Complex.(S).^n) * U'
 end
 
 
@@ -58,6 +112,11 @@ function tn2mat_op(A)
     N = div(ndims(A),2)
     d = prod(shape[1:N])
     return reshape(A,(d,d))
+end
+
+function get_gs(H)
+    _, vecs = eigen(H)
+    return vecs[:,1]
 end
 
 ## quantum state 
@@ -196,6 +255,10 @@ function get_c_eta_DI(DD,II)
     return [c, eta]
 end
 
+function cross_ratio_S1(L,a,b,c)
+    return sin(pi*(a)/L) * sin(pi*(c)/L) / ( sin(pi*(a+b)/L) * sin(pi*(b+c)/L) )
+end
+
 function get_c_eta_abc(psi,a,b,c)
     DD = get_A1(psi,a,b,c)
     II = get_CMI(psi,a,b,c)
@@ -270,7 +333,27 @@ function get_L0(psi)
     # This normalization factor makes the spectrum integer spacing 
 end
 
+function get_L0_mat(psi)
+    L = ndims(psi)
+    d = prod(size(psi))
+    Hrec = get_Kext(psi,[L,1]) - get_Kext(psi,[L])
+    for i = 1:L-1 
+        Hrec += get_Kext(psi,[i,i+1]) - get_Kext(psi,[i])
+    end
+    return reshape(Hrec,(d,d)) / (2*pi*tan(pi/L)) 
+    # This normalization factor makes the spectrum integer spacing 
+end
+
 function get_var_Hrec(psi)
+    L = ndims(psi)
+    d = prod(size(psi)[i] for i = 1:L)
+    Hrec_psi_vec = reshape(get_Hrec_psi(psi),(d,))
+    psi_vec = reshape(psi,(d,))
+    ave = psi_vec' * Hrec_psi_vec 
+    return abs.([norm(Hrec_psi_vec)^2 - abs(ave)^2, ave*3/(L*log(2*cos(pi/L)))])
+end
+
+function get_var_Hrec2(psi)
     L = ndims(psi)
     d = prod(size(psi)[i] for i = 1:L)
     Hrec_psi_vec = reshape(get_Hrec_psi(psi),(d,))
@@ -479,6 +562,44 @@ function Heisenberg_Ham(L::Int,Delta,tn = false)
     end
 end
 
+function XXZ_Ham(L::Int,Delta,tn = false)
+    shape = Tuple([2 for k=1:2L])
+    out = zeros(Complex,(2^L, 2^L))
+    XX = [get_Xi(L,i,false) for i = 1:L]
+    YY = [get_Yi(L,i,false) for i = 1:L]
+    ZZ = [get_Zi(L,i,false) for i = 1:L]
+    for i = 1:L-1
+        out = out - XX[i]*XX[i+1] - YY[i]*YY[i+1] + Delta*ZZ[i]*ZZ[i+1]
+    end
+    out = out - XX[L]*XX[1] - YY[L]*YY[1] + Delta*ZZ[L]*ZZ[1]
+    if tn == true
+        return reshape(out,shape)
+    else
+        return out
+    end
+end
+
+function Heisenberg_Ham3(L::Int,gamma,tn = false)
+    fac = - 1/(2*pi) * (L/(2*pi))
+    if gamma !=0 
+        fac = (-gamma/(2*pi*sin(gamma)))* (L/(2*pi))
+    end
+    shape = Tuple([2 for k=1:2L])
+    out = zeros(Complex,(2^L, 2^L))
+    XX = [get_Xi(L,i,false) for i = 1:L]
+    YY = [get_Yi(L,i,false) for i = 1:L]
+    ZZ = [get_Zi(L,i,false) for i = 1:L]
+    for i = 1:L-1
+        out = out + XX[i]*XX[i+1] + YY[i]*YY[i+1] -cos(gamma)*ZZ[i]*ZZ[i+1]
+    end
+    out = out + XX[L]*XX[1] + YY[L]*YY[1] -cos(gamma)*ZZ[L]*ZZ[1]
+    if tn == true
+        return reshape(out,shape) *fac
+    else
+        return out* fac
+    end
+end
+
 function modN(n,N)
     out = mod(n,N)
     if out == 0
@@ -569,6 +690,24 @@ function Ashkin_Teller_Ham(L,lambda,beta,tn = false)
         return out
     end
 end
+
+function Staggered_XXZ_Ham(L,lambda,beta,tn = false)
+    shape = Tuple([2 for k=1:4L])
+    out = zeros(4^L,4^L)
+    XX = [get_Xi(2L,i,false) for i =1:2L]
+    YY = [get_Yi(2L,i,false) for i =1:2L]
+    ZZ = [get_Zi(2L,i,false) for i =1:2L]
+    for i = 1:L-1 
+        out = out - XX[2i-1]*XX[2i] - YY[2i-1]*YY[2i] + lambda*ZZ[2i-1]*ZZ[2i] - beta*(XX[2i]*XX[2i+1]+YY[2i]*YY[2i+1]-lambda*ZZ[2i]*ZZ[2i+1])
+    end
+    out = out - XX[2L-1]*XX[2L] - YY[2L-1]*YY[2L] + lambda*ZZ[2L-1]*ZZ[2L] - beta*(XX[2L]*XX[1]+YY[2L]*YY[1]-lambda*ZZ[2L]*ZZ[1])
+    if tn == true
+        return reshape(out,shape)
+    else
+        return out
+    end
+end
+
 ## 
 
 
