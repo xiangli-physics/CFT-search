@@ -1,6 +1,6 @@
 # CFT-search
 
-This code is used to generate the data for [https://arxiv.org/abs/2509.04596v1](Li-Lin-McGreevy 2023, A systematic search for conformal field theories in very small spaces). 
+This code is used to generate the data for [Li-Lin-McGreevy 2023, A systematic search for conformal field theories in very small spaces](https://arxiv.org/abs/2509.04596v1). 
 
 See the `CFT-search-example.jl` for an example of runing search.
 
