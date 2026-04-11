@@ -11,7 +11,8 @@ Contents of the codes:
 The two CSV files contains the results from the search among qutrit states. The table 1 is for $c\leq 2.45$ and table 2 is for $c > 2.45$ (states in table 2 are very unlikely CFT states). The contents of the tables are 
 1. p value. It indicates whether the error if below the threshold `p=0` for `err < 1e-8`, and `p = 1` otherwise.
 2. c value. This is the $c$ extracted from the expectation value of the vector fixed point equation. It is meant to compute the central charge if the state is CFT state approximately.
-3. `xs`. This is the coefficients of the state expanded by the translational invariant basis given in the `CFT-search-utils` file, i.e. $\ket{\psi} = \sum_i x_i \ket{i}$, and `xs = [x1, x2, ...]`. To access the state, one can run `get_psi_xs`, which will convert the state into the form of a multi-dimensional array so that it can be handled with functions in `qudits-utils.jl`. 
+3. `errs`. The errors of the vector fixed point equations after running gradient descent and Newton's method.
+4. `xs`. This is the coefficients of the state expanded by the translational invariant basis given in the `CFT-search-utils` file, i.e. $\ket{\psi} = \sum_i x_i \ket{i}$, and `xs = [x1, x2, ...]`. To access the state, one can run `get_psi_xs`, which will convert the state into the form of a multi-dimensional array so that it can be handled with functions in `qudits-utils.jl`. 
 
 
 Please email me xil080@ucsd.edu if you spot any bugs or have trouble running the codes.
